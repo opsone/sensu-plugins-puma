@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.2] - 2026-12-02
+
+### Fixed
+- An unreachable `--control` app or an unreadable state file, while a checked instance has no stats, is reported past `--restart-grace` (was at once): its control app is down during a full restart of Puma. The delay runs per source (state file path, control URL).
+
 ## [0.5.1] - 2026-11-18
 
 ### Changed

@@ -30,7 +30,7 @@ From the control app, when found through the state file or `--control`:
 | Situation | State |
 |---|---|
 | Control app of the state file unreachable | WARNING |
-| State file matching `--state-glob` unreadable, or `--control` app unreachable, while a checked instance has no stats | WARNING |
+| State file matching `--state-glob` unreadable, or `--control` app unreachable, while a checked instance has no stats, past `--restart-grace` | WARNING |
 | No worker booted / some workers not booted | CRITICAL / WARNING |
 | Worker without checkin for `--checkin-max` seconds (hung) | CRITICAL |
 | Phased restart lasting more than `--phase-max` minutes | WARNING |
@@ -111,7 +111,7 @@ check-puma-status --control 9293,9294,9295
 
 - Queried only when a checked instance has no state file, all at once within `--timeout`.
 - A port answering for an instance left out by `--expect` is ignored.
-- An unreachable port (instance stopped, port listed for later) is a WARNING only when a checked instance has no stats: it may be its one. A port answering for nobody is ignored.
+- An unreachable port (instance stopped, port listed for later) is a WARNING only when a checked instance has no stats: it may be its one. Down with its restarting Puma, it is reported past `--restart-grace`, like the missing workers. A port answering for nobody is ignored.
 - A control app with a token (no `no_token`) needs `--control-token`, the same for every `--control` app.
 - An instance not in cluster mode has no worker in `/stats`: never matched, checked from its processes only.
 

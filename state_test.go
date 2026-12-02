@@ -126,7 +126,7 @@ func TestCollect(t *testing.T) {
 }
 
 func TestEvaluateStateIssues(t *testing.T) {
-	issue := Issue{"state file", "/srv/x/puma.state: permission denied"}
+	issue := Issue{Source: "state file", Key: "/srv/x/puma.state", Text: "/srv/x/puma.state: permission denied"}
 
 	// The unreadable file may be the state file of an instance without one: warning.
 	noState := healthy("myapp_prod")
@@ -236,7 +236,7 @@ func TestCollectControl(t *testing.T) {
 }
 
 func TestEvaluateControlIssues(t *testing.T) {
-	issue := Issue{"control app", "tcp://127.0.0.1:9294: connection refused"}
+	issue := Issue{Source: "control app", Key: "tcp://127.0.0.1:9294", Text: "tcp://127.0.0.1:9294: connection refused"}
 	noStats := healthy("myapp_prod")
 	noStats.Stats, noStats.StatePID, noStats.Note, noStats.NoState = nil, 0, "no control app matched", true
 	got := evaluate(nil, []Report{noStats}, th, now, nil, issue)
@@ -246,5 +246,36 @@ func TestEvaluateControlIssues(t *testing.T) {
 	got = evaluate(nil, []Report{healthy("myapp_prod")}, th, now, nil, issue)
 	if got.State != sensu.CheckStateOK || strings.Contains(got.Message, "control app") {
 		t.Errorf("evaluate() = %d %q, want OK: every instance has its stats", got.State, got.Message)
+	}
+}
+
+func TestEvaluateIssuesGrace(t *testing.T) {
+	issue := Issue{Source: "control app", Key: "tcp://127.0.0.1:9293", Text: "tcp://127.0.0.1:9293: connection refused"}
+	noStats := healthy("myapp_prod")
+	noStats.Stats, noStats.StatePID, noStats.Note, noStats.NoState = nil, 0, "no control app matched", true
+	key := "issue:control app:tcp://127.0.0.1:9293"
+
+	// Down with its restarting Puma: within the restart grace.
+	got := evaluate(nil, []Report{noStats}, graceTh, now, tracker(nil), issue)
+	want := "1 instance(s) OK\n" +
+		"myapp_prod OK: 2 worker(s), no stats (no control app matched), rss max 300MB\n" +
+		"control app OK: tcp://127.0.0.1:9293: connection refused for 0s, within grace"
+	if got.State != sensu.CheckStateOK || got.Message != want {
+		t.Errorf("evaluate() = %d %q\nwant 0 %q", got.State, got.Message, want)
+	}
+
+	// Still down past the delay.
+	got = evaluate(nil, []Report{noStats}, graceTh, now, tracker(map[string]time.Duration{key: 5 * time.Minute}), issue)
+	if got.State != sensu.CheckStateWarning || !strings.HasSuffix(got.Message, "\ncontrol app WARNING: tcp://127.0.0.1:9293: connection refused for 5m0s") ||
+		!strings.HasPrefix(got.Message, "1 instance(s) OK, 1 stats source issue(s)\n") {
+		t.Errorf("evaluate() = %d %q, want WARNING past grace", got.State, got.Message)
+	}
+
+	// The episode is keyed by source, not by error text: a new error keeps its start.
+	other := issue
+	other.Text = "tcp://127.0.0.1:9293: context deadline exceeded"
+	got = evaluate(nil, []Report{noStats}, graceTh, now, tracker(map[string]time.Duration{key: 6 * time.Minute}), other)
+	if got.State != sensu.CheckStateWarning || !strings.HasSuffix(got.Message, "context deadline exceeded for 6m0s") {
+		t.Errorf("evaluate() = %d %q, want WARNING for 6m0s", got.State, got.Message)
 	}
 }

@@ -13,6 +13,7 @@ import (
 // It may hide the stats of an instance: reported only when a checked instance has no stats source.
 type Issue struct {
 	Source string // "state file", "control app"
+	Key    string // stable identity of the source (path, control URL), for the restart grace
 	Text   string
 }
 
@@ -40,9 +41,9 @@ func indexStates(globs []string) (map[int]stateEntry, []Issue) {
 			noControl := errors.Is(err, ErrNoControlApp)
 			switch {
 			case err != nil && !noControl:
-				issues = append(issues, Issue{"state file", err.Error()})
+				issues = append(issues, Issue{Source: "state file", Key: path, Text: err.Error()})
 			case st.PID == 0:
-				issues = append(issues, Issue{"state file", path + ": no pid"})
+				issues = append(issues, Issue{Source: "state file", Key: path, Text: path + ": no pid"})
 			default:
 				// A stale file (instance stopped, app removed) holds a PID no master has: never looked up.
 				index[st.PID] = stateEntry{path, st, noControl}
@@ -144,7 +145,7 @@ func (c *collector) poll() {
 	wg.Wait()
 	for i, err := range errs {
 		if err != nil {
-			c.issues = append(c.issues, Issue{"control app", strings.TrimPrefix(err.Error(), "control app ")})
+			c.issues = append(c.issues, Issue{Source: "control app", Key: c.controls[i], Text: strings.TrimPrefix(err.Error(), "control app ")})
 			continue
 		}
 		c.answers = append(c.answers, stats[i])

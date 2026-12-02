@@ -85,11 +85,19 @@ func (c *conditions) graced(grace time.Duration, key string, state int, text str
 func restartKey(tag string) string    { return "restart:" + tag }
 func loadKey(tag, what string) string { return "load:" + tag + ":" + what }
 
+func issueKey(i Issue) string {
+	key := i.Key
+	if key == "" {
+		key = i.Text
+	}
+	return "issue:" + i.Source + ":" + key
+}
+
 // evaluate turns the discovered instances into a check result: one summary line, then one line per
 // instance. With expected tags (names or patterns), only the matching instances are checked, the
 // others are left out; expected names without wildcard must be running.
 // Issues (unreadable state files, unreachable control apps) are warnings, reported only when a checked
-// instance has no stats source: they may hide its stats.
+// instance has no stats source (they may hide its stats) and past the restart grace delay.
 func evaluate(expected []string, reports []Report, th Thresholds, now time.Time, tr *Tracker, issues ...Issue) Result {
 	byTag := map[string]Report{}
 	for _, r := range reports {
@@ -137,12 +145,22 @@ func evaluate(expected []string, reports []Report, th Thresholds, now time.Time,
 	if inTrouble > 0 {
 		summary = fmt.Sprintf("%d/%d instance(s) in trouble", inTrouble, len(tags))
 	}
-	if len(issues) > 0 {
-		worst = max(worst, sensu.CheckStateWarning)
-		summary += fmt.Sprintf(", %d stats source issue(s)", len(issues))
-		for _, issue := range issues {
-			lines = append(lines, issue.Source+" WARNING: "+issue.Text)
+	// A stats source down with its instance (control app of a restarting Puma) is part of the restart:
+	// reported past the restart grace delay, like the missing workers.
+	reported := 0
+	for _, issue := range issues {
+		c := &conditions{tr: tr, now: now}
+		c.graced(th.RestartGrace, issueKey(issue), sensu.CheckStateWarning, issue.Text)
+		if len(c.findings) == 0 {
+			lines = append(lines, issue.Source+" OK: "+strings.Join(c.notes, ", "))
+			continue
 		}
+		reported++
+		lines = append(lines, issue.Source+" WARNING: "+c.findings[0].text)
+	}
+	if reported > 0 {
+		worst = max(worst, sensu.CheckStateWarning)
+		summary += fmt.Sprintf(", %d stats source issue(s)", reported)
 	}
 	if err := tr.Err(); err != nil {
 		worst = max(worst, sensu.CheckStateWarning)
